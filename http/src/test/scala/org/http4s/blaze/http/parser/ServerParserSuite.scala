@@ -121,7 +121,8 @@ class ServerParserSuite extends BlazeTestSuite {
   test("An Http1ServerParser should parse the request line for HTTP") {
     assert(new Parser().parseLine("POST /enlighten/calais.asmx HTTP/1.1\r\n"))
 
-    assert(new Parser().parseLine("POST /enlighten/calais.asmx HTTP/1.1\n"))
+    // This is not okay, because of the bare newline
+    intercept[BadMessage](assert(new Parser().parseLine("POST /enlighten/calais.asmx HTTP/1.1\n")))
   }
 
   test("An Http1ServerParser should parse the request line for HTTP in segments") {
@@ -397,5 +398,42 @@ class ServerParserSuite extends BlazeTestSuite {
   test("An Http1ServerParser should throw an error if the request line is too long") {
     val p = new Parser(maxReq = request.length - 1)
     intercept[BadMessage](p.parseLine(request))
+  }
+
+  test("An Http1ServerParser should reject bare LF line terminators in strict mode") {
+    val p = new Parser()
+    val b = strToBuffer(
+      "GET / HTTP/1.1\r\nHost: v\r\nFoo: bar\nContent-Length: 5\r\n\r\nHELLO"
+    )
+    assert(p.parseRequestLine(b))
+    intercept[BadMessage](p.parseHeaders(b))
+  }
+
+  test("An Http1ServerParser should reject plus-signed Content-Length") {
+    val p = new Parser()
+    val b = strToBuffer(
+      "POST / HTTP/1.1\r\nHost: v\r\nContent-Length: +5\r\n\r\nHELLO"
+    )
+    assert(p.parseRequestLine(b))
+    intercept[BadMessage](p.parseHeaders(b))
+  }
+
+  test("An Http1ServerParser should reject leading whitespace in chunk-size") {
+    val p = new Parser()
+    val b = strToBuffer(
+      "POST / HTTP/1.1\r\nHost: v\r\nTransfer-Encoding: chunked\r\n\r\n\t5\r\nHELLO\r\n0\r\n\r\n"
+    )
+    assert(p.parseRequestLine(b))
+    assert(p.parseHeaders(b))
+    intercept[BadMessage](p.parseContent(b))
+  }
+
+  test("An Http1ServerParser should reject empty header field-names") {
+    val p = new Parser()
+    val b = strToBuffer(
+      "GET / HTTP/1.1\r\nHost: v\r\n:GET /admin HTTP/1.1\r\nHost: v\r\n\r\n"
+    )
+    assert(p.parseRequestLine(b))
+    intercept[BadMessage](p.parseHeaders(b))
   }
 }

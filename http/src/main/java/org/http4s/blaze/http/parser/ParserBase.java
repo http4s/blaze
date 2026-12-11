@@ -47,6 +47,7 @@ public abstract class ParserBase {
 
   void reset() {
     clearBuffer();
+    _cr = false;
   }
 
   /** Store the char in the internal buffer */
@@ -176,10 +177,14 @@ public abstract class ParserBase {
         return next(buffer, allow8859);
       } else if (b == HttpTokens.TAB || allow8859 && b < 0) {
         return (char) (b & 0xff);
-      } else if (b == HttpTokens.LF) {
-        return (char) b; // A backend should accept a bare linefeed.
-        // http://tools.ietf.org/html/rfc2616#section-19.3
       } else if (isLenient()) {
+        if (b == HttpTokens.LF) {
+          // Blaze historically accepted bare linefeeds, citing
+          // https://www.rfc-editor.org/info/rfc2616/#section-19.3,
+          // This is dicey, and is banished to lenient mode starting
+          // with 0.23.19.
+          return (char) b;
+        }
         return HttpTokens.REPLACEMENT;
       } else {
         shutdownParser();

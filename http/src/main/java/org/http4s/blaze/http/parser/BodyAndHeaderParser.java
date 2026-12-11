@@ -63,6 +63,7 @@ public abstract class BodyAndHeaderParser extends ParserBase {
 
   private ChunkState _chunkState;
   private long _chunkLength;
+  private boolean _chunkSizeSeen;
 
   private String _headerName;
   private EndOfContent _endOfContent;
@@ -147,6 +148,7 @@ public abstract class BodyAndHeaderParser extends ParserBase {
     _contentLength = 0;
     _contentPosition = 0;
     _chunkLength = 0;
+    _chunkSizeSeen = false;
   }
 
   @Override
@@ -187,24 +189,28 @@ public abstract class BodyAndHeaderParser extends ParserBase {
             putChar(ch);
           }
 
-          // Must be done with headers
-          if (bufferPosition() == 0) {
-            _hstate = HeaderState.END;
+          if (ch == HttpTokens.LF) {
+            if (bufferPosition() == 0) {
+              _hstate = HeaderState.END;
 
-            // Finished with the whole request
-            if (_chunkState == ChunkState.CHUNK_TRAILERS) {
-              shutdownParser();
-            } else if ((_endOfContent == EndOfContent.UNKNOWN_CONTENT && mustNotHaveBody())) {
-              shutdownParser();
+              // Finished with the whole request
+              if (_chunkState == ChunkState.CHUNK_TRAILERS) {
+                shutdownParser();
+              } else if ((_endOfContent == EndOfContent.UNKNOWN_CONTENT && mustNotHaveBody())) {
+                shutdownParser();
+              }
+
+              // Done parsing headers
+              return true;
             }
 
-            // Done parsing headers
-            return true;
-          }
-
-          if (ch == HttpTokens.LF) {
             shutdownParser();
             throw new BadMessage("Invalid header");
+          }
+
+          if (bufferPosition() == 0) {
+            shutdownParser();
+            throw new BadMessage("Invalid header name");
           }
 
           _headerName = getString();
@@ -241,6 +247,16 @@ public abstract class BodyAndHeaderParser extends ParserBase {
               }
             } else if (_endOfContent != EndOfContent.CHUNKED_CONTENT
                 && _headerName.equalsIgnoreCase("Content-Length")) {
+              if (value.isEmpty()) {
+                shutdownParser();
+                throw new BadMessage("Invalid Content-Length: '" + value + "'\n");
+              }
+              for (int i = 0; i < value.length(); i++) {
+                if (!HttpTokens.isDigit(value.charAt(i))) {
+                  shutdownParser();
+                  throw new BadMessage("Invalid Content-Length: '" + value + "'\n");
+                }
+              }
               try {
                 long len = Long.parseLong(value);
                 if ((_endOfContent == EndOfContent.NO_CONTENT
@@ -352,6 +368,7 @@ public abstract class BodyAndHeaderParser extends ParserBase {
       switch (_chunkState) {
         case START:
           _chunkState = ChunkState.CHUNK_SIZE;
+          _chunkSizeSeen = false;
           // Don't want the chunk size and extension field to be too long.
           resetLimit(256);
 
@@ -364,9 +381,17 @@ public abstract class BodyAndHeaderParser extends ParserBase {
             if (ch == HttpTokens.EMPTY_BUFF) return null;
 
             if (HttpTokens.isWhiteSpace(ch) || ch == HttpTokens.SEMI_COLON) {
+              if (!_chunkSizeSeen) {
+                shutdownParser();
+                throw new BadMessage("Invalid chunk size");
+              }
               _chunkState = ChunkState.CHUNK_PARAMS;
               break; // Break out of the while loop, and fall through to params
             } else if (ch == HttpTokens.LF) {
+              if (!_chunkSizeSeen) {
+                shutdownParser();
+                throw new BadMessage("Invalid chunk size");
+              }
               if (_chunkLength == 0) {
                 _hstate = HeaderState.START;
                 _chunkState = ChunkState.CHUNK_TRAILERS;
@@ -375,6 +400,7 @@ public abstract class BodyAndHeaderParser extends ParserBase {
               break sw;
             } else {
               _chunkLength = 16 * _chunkLength + HttpTokens.hexCharToInt(ch);
+              _chunkSizeSeen = true;
 
               if (_chunkLength > maxChunkSize) {
                 shutdownParser();
