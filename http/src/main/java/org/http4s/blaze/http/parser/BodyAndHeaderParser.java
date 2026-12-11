@@ -236,8 +236,11 @@ public abstract class BodyAndHeaderParser extends ParserBase {
           // request
           if (_chunkState != ChunkState.CHUNK_TRAILERS) {
             if (_headerName.equalsIgnoreCase("Transfer-Encoding")) {
-              if (value.equalsIgnoreCase("chunked")) {
-                // chunked always overrides Content-Length
+              if (_endOfContent == EndOfContent.CONTENT_LENGTH
+                  || _endOfContent == EndOfContent.NO_CONTENT) {
+                shutdownParser();
+                throw new BadMessage("Both Content-Length and Transfer-Encoding present");
+              } else if (value.equalsIgnoreCase("chunked")) {
                 if (_endOfContent != EndOfContent.END) {
                   _endOfContent = EndOfContent.CHUNKED_CONTENT;
                 }
@@ -245,8 +248,11 @@ public abstract class BodyAndHeaderParser extends ParserBase {
                 shutdownParser();
                 throw new BadMessage("Unsupported Transfer-Encoding");
               }
-            } else if (_endOfContent != EndOfContent.CHUNKED_CONTENT
-                && _headerName.equalsIgnoreCase("Content-Length")) {
+            } else if (_headerName.equalsIgnoreCase("Content-Length")) {
+              if (_endOfContent == EndOfContent.CHUNKED_CONTENT) {
+                shutdownParser();
+                throw new BadMessage("Both Content-Length and Transfer-Encoding present");
+              }
               if (value.isEmpty()) {
                 shutdownParser();
                 throw new BadMessage("Invalid Content-Length: '" + value + "'\n");
