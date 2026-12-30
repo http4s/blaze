@@ -1,4 +1,4 @@
-blaze ![Continuous Integration](https://github.com/http4s/blaze/workflows/Continuous%20Integration/badge.svg) [![Maven Central](https://maven-badges.herokuapp.com/maven-central/org.http4s/blaze-http_2.12/badge.svg)](https://maven-badges.herokuapp.com/maven-central/org.http4s/blaze-http_2.12)
+blaze ![Continuous Integration](https://github.com/http4s/blaze/workflows/Continuous%20Integration/badge.svg) [![Maven Central](https://img.shields.io/maven-central/v/org.http4s/blaze-http_2.12)](https://central.sonatype.com/artifact/org.http4s/blaze-http_2.12)
 =====
 
 blaze is a Scala library for building asynchronous pipelines, with a
